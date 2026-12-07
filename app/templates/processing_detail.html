@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-header">
+    <div><p class="eyebrow">Processamento #{{ processamento.id }}</p><h1>{{ processamento.culto.titulo }}</h1></div>
+</header>
+<section class="card status-card">
+    <div>
+        <span class="status status-{{ processamento.status }}">{{ processamento.status }}</span>
+        <h2>{{ processamento.etapa_atual }}</h2>
+        <p>Iniciado em {{ processamento.criado_em.strftime('%d/%m/%Y %H:%M') }} | Tentativas: {{ processamento.tentativas }}</p>
+    </div>
+    {% if processamento.status in ['aguardando_aprovacao', 'concluido', 'gerando_videos'] %}
+        <a class="button" href="{{ url_for('processing.cortes', processamento_id=processamento.id) }}">Revisar cortes</a>
+    {% endif %}
+</section>
+{% if processamento.erro %}
+<section class="card error-card">
+    <h2>Erro</h2>
+    <pre>{{ processamento.erro }}</pre>
+</section>
+{% endif %}
+<section class="card">
+    <h2>Etapas registradas</h2>
+    <div class="timeline">
+        <div class="timeline-item {{ 'done' if processamento.status != 'aguardando' else '' }}">Aguardando worker</div>
+        <div class="timeline-item {{ 'done' if processamento.status not in ['aguardando','processando'] else '' }}">Validacao e audio</div>
+        <div class="timeline-item {{ 'done' if processamento.status in ['analisando','aguardando_aprovacao','concluido','gerando_videos'] else '' }}">Transcricao e analise</div>
+        <div class="timeline-item {{ 'done' if processamento.status in ['concluido','gerando_videos'] else '' }}">Aprovacao e videos</div>
+    </div>
+</section>
+{% endblock %}

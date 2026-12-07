@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-header"><div><p class="eyebrow">Biblioteca</p><h1>Videos gerados</h1></div></header>
+<section class="video-grid">
+{% for video in videos %}
+    <article class="card video-card">
+        <video controls preload="metadata">
+            <source src="{{ url_for('processing.baixar_video', video_id=video.id) }}" type="video/mp4">
+        </video>
+        <h2>{{ video.corte.titulo }}</h2>
+        <p>{{ (video.tamanho / 1048576)|round(1) }} MB</p>
+        <a class="button" href="{{ url_for('processing.baixar_video', video_id=video.id) }}">Baixar</a>
+    </article>
+{% else %}
+    <article class="card empty">Nenhum video finalizado.</article>
+{% endfor %}
+</section>
+{% endblock %}

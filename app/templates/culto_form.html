@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-header"><div><p class="eyebrow">Novo registro</p><h1>Cadastrar culto</h1></div></header>
+<section class="card form-card">
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Link da transmissao no YouTube
+            <input name="youtube_url" type="url" placeholder="https://youtube.com/watch?v=...">
+        </label>
+        <label>Titulo
+            <input name="titulo" value="{{ metadata.titulo if metadata else '' }}" required>
+        </label>
+        <label>Pregador
+            <input name="pregador">
+        </label>
+        <label>Data do culto
+            <input name="data_culto" type="date" value="{{ metadata.data_publicacao if metadata and metadata.data_publicacao else '' }}">
+        </label>
+        {% if metadata and metadata.thumbnail %}
+            <img class="thumbnail" src="{{ metadata.thumbnail }}" alt="Miniatura do video">
+        {% endif %}
+        <button class="button" type="submit">Cadastrar</button>
+    </form>
+</section>
+{% endblock %}

@@ -1,0 +1,17 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+instance/
+storage/uploads/*
+storage/audio/*
+storage/generated/*
+storage/*.tmp
+*.db
+*.sqlite3
+*.log
+celerybeat-schedule

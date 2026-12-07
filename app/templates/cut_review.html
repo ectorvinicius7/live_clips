@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-header">
+    <div><p class="eyebrow">Revisao humana</p><h1>Cortes sugeridos</h1></div>
+</header>
+{% for corte in processamento.cortes|sort(attribute='inicio') %}
+<section class="card cut-card">
+    <div class="cut-heading">
+        <div>
+            <h2>{{ corte.titulo }}</h2>
+            <p>{{ "%.1f"|format(corte.inicio) }}s - {{ "%.1f"|format(corte.fim) }}s ({{ "%.1f"|format(corte.fim-corte.inicio) }}s)</p>
+        </div>
+        <span class="status status-{{ corte.status }}">{{ corte.status }}</span>
+    </div>
+    {% set arquivo = processamento.culto.arquivos|selectattr('tipo','equalto','video_original')|list|first %}
+    {% if arquivo %}
+    <video class="cut-video" controls preload="metadata">
+        <source src="{{ url_for('processing.arquivo_original', arquivo_id=arquivo.id) }}#t={{ corte.inicio }},{{ corte.fim }}" type="video/mp4">
+    </video>
+    {% endif %}
+    <p class="transcription">{{ corte.transcricao }}</p>
+    {% if corte.status == 'sugerido' %}
+    <form method="post" action="{{ url_for('processing.aprovar', corte_id=corte.id) }}" class="cut-actions">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Titulo
+            <input name="titulo" value="{{ corte.titulo }}" maxlength="255" required>
+        </label>
+        <label>Inicio (s)<input name="inicio" type="number" step="0.1" min="0" value="{{ corte.inicio }}" required></label>
+        <label>Fim (s)<input name="fim" type="number" step="0.1" min="0" value="{{ corte.fim }}" required></label>
+        <button class="button" type="submit">Aprovar corte</button>
+    </form>
+    <form method="post" action="{{ url_for('processing.rejeitar', corte_id=corte.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="button danger" type="submit">Rejeitar</button>
+    </form>
+    {% endif %}
+</section>
+{% else %}
+<section class="card empty">Nenhum corte sugerido ainda.</section>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-header">
+    <div><p class="eyebrow">Visao geral</p><h1>Dashboard</h1></div>
+    <a class="button" href="{{ url_for('cults.novo') }}">Cadastrar culto</a>
+</header>
+<section class="stats">
+    <article class="card"><span>Cultos</span><strong>{{ cultos|length }}</strong></article>
+    <article class="card"><span>Processamentos</span><strong>{{ processamentos|length }}</strong></article>
+    <article class="card"><span>Cortes aprovados</span><strong>{{ cortes_aprovados }}</strong></article>
+</section>
+<section class="grid-two">
+    <article class="card">
+        <h2>Cultos recentes</h2>
+        {% for culto in cultos %}
+            <a class="list-row" href="{{ url_for('cults.detalhes', culto_id=culto.id) }}">
+                <div><strong>{{ culto.titulo }}</strong><small>{{ culto.data_culto or "Sem data" }}</small></div>
+                <span>{{ culto.processamentos|length }} processo(s)</span>
+            </a>
+        {% else %}<p class="empty">Nenhum culto cadastrado.</p>{% endfor %}
+    </article>
+    <article class="card">
+        <h2>Processamentos recentes</h2>
+        {% for item in processamentos %}
+            <a class="list-row" href="{{ url_for('processing.acompanhar', processamento_id=item.id) }}">
+                <div><strong>{{ item.culto.titulo }}</strong><small>{{ item.etapa_atual }}</small></div>
+                <span class="status status-{{ item.status }}">{{ item.status }}</span>
+            </a>
+        {% else %}<p class="empty">Nenhum processamento registrado.</p>{% endfor %}
+    </article>
+</section>
+{% endblock %}

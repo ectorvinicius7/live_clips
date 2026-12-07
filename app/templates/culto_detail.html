@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<header class="page-header">
+    <div><p class="eyebrow">Culto</p><h1>{{ culto.titulo }}</h1></div>
+</header>
+<section class="grid-two">
+    <article class="card">
+        <h2>Informacoes</h2>
+        <dl class="details">
+            <dt>Pregador</dt><dd>{{ culto.pregador or "Nao informado" }}</dd>
+            <dt>Data</dt><dd>{{ culto.data_culto or "Nao informada" }}</dd>
+            <dt>YouTube</dt><dd>{% if culto.youtube_video_id %}<a href="https://youtube.com/watch?v={{ culto.youtube_video_id }}" target="_blank" rel="noopener">{{ culto.youtube_video_id }}</a>{% else %}Nao informado{% endif %}</dd>
+        </dl>
+    </article>
+    <article class="card">
+        <h2>Arquivo original</h2>
+        <form method="post" action="{{ url_for('processing.upload', culto_id=culto.id) }}" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input name="video" type="file" accept=".mp4,video/mp4" required>
+            <button class="button" type="submit">Enviar MP4</button>
+        </form>
+        {% for arquivo in culto.arquivos %}
+            <a class="list-row" href="{{ url_for('processing.arquivo_original', arquivo_id=arquivo.id) }}" target="_blank">
+                <div><strong>{{ arquivo.tipo }}</strong><small>{{ (arquivo.tamanho / 1048576)|round(1) }} MB</small></div>
+            </a>
+        {% else %}<p class="empty">Nenhum arquivo enviado.</p>{% endfor %}
+        {% if culto.arquivos %}
+        <form method="post" action="{{ url_for('processing.iniciar', culto_id=culto.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="button secondary" type="submit">Iniciar processamento</button>
+        </form>
+        {% endif %}
+    </article>
+</section>
+<section class="card">
+    <h2>Processamentos</h2>
+    {% for item in culto.processamentos|sort(attribute='criado_em', reverse=true) %}
+        <a class="list-row" href="{{ url_for('processing.acompanhar', processamento_id=item.id) }}">
+            <div><strong>{{ item.etapa_atual }}</strong><small>{{ item.criado_em.strftime('%d/%m/%Y %H:%M') }}</small></div>
+            <span class="status status-{{ item.status }}">{{ item.status }}</span>
+        </a>
+    {% else %}<p class="empty">Nenhum processamento realizado.</p>{% endfor %}
+</section>
+{% endblock %}
