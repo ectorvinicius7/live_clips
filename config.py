@@ -1,10 +1,30 @@
 import os
+import re
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 
 load_dotenv()
+
+TEST_SECRET_KEY = "test-only-secret-key-not-for-production-123456"
+_SECRET_KEY_PLACEHOLDER_MARKERS = (
+    "replace",
+    "substitua",
+    "placeholder",
+    "example",
+    "sample",
+    "change_me",
+    "changeme",
+    "your_secret",
+    "secret_key",
+    "default_secret",
+    "development_secret",
+    "test_only",
+    "test_secret",
+    "random_characters",
+    "random_string",
+)
 
 
 class Config:
@@ -45,7 +65,7 @@ class Config:
 class TestConfig(Config):
     TESTING = True
     APP_ENV = "testing"
-    SECRET_KEY = "test-only-secret-key-not-for-production-123456"
+    SECRET_KEY = TEST_SECRET_KEY
     ADMIN_USERNAME = "test-admin"
     from werkzeug.security import generate_password_hash
 
@@ -56,12 +76,35 @@ class TestConfig(Config):
     CELERY_RESULT_BACKEND = "cache+memory://"
 
 
+def _is_predictable_secret_key(secret_key):
+    normalized = re.sub(r"[^a-z0-9]+", "_", secret_key.casefold()).strip("_")
+    if any(marker in normalized for marker in _SECRET_KEY_PLACEHOLDER_MARKERS):
+        return True
+    if secret_key.isdigit() or len(set(secret_key)) < 8:
+        return True
+    for pattern_length in range(1, min(16, len(secret_key) // 2) + 1):
+        if len(secret_key) % pattern_length == 0:
+            pattern = secret_key[:pattern_length]
+            if pattern * (len(secret_key) // pattern_length) == secret_key:
+                return True
+    return False
+
+
 def validate_runtime_config(config):
     from werkzeug.security import check_password_hash
 
     secret_key = config.get("SECRET_KEY")
     if not isinstance(secret_key, str) or len(secret_key) < 32:
         raise RuntimeError("SECRET_KEY deve ser configurada com pelo menos 32 caracteres.")
+    is_test_secret = (
+        config.get("APP_ENV") == "testing"
+        and config.get("TESTING") is True
+        and secret_key == TEST_SECRET_KEY
+    )
+    if not is_test_secret and _is_predictable_secret_key(secret_key):
+        raise RuntimeError(
+            "SECRET_KEY parece ser um placeholder ou valor previsivel; gere uma chave aleatoria."
+        )
 
     username = config.get("ADMIN_USERNAME")
     password_hash = config.get("ADMIN_PASSWORD_HASH")

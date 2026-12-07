@@ -1,6 +1,6 @@
 import math
 
-from sqlalchemy import select
+from sqlalchemy import update
 
 from app.models import Corte, Processamento
 from app.services.outbox import TASK_GENERATE_VIDEO, create_outbox_task
@@ -20,19 +20,27 @@ def approve_cut(cut_id, title, start, end):
         raise CutTransitionError("O titulo do corte nao pode estar vazio.")
 
     try:
-        corte = db.session.execute(
-            select(Corte).where(Corte.id == cut_id).with_for_update()
-        ).scalar_one()
-        if corte.status != "sugerido":
+        result = db.session.execute(
+            update(Corte)
+            .where(
+                Corte.id == cut_id,
+                Corte.status == "sugerido",
+                Corte.generation_status == "not_requested",
+            )
+            .values(
+                titulo=title.strip()[:255],
+                inicio=start,
+                fim=end,
+                status="aprovado",
+                generation_status="pending",
+            )
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
             raise CutTransitionError("Somente cortes sugeridos podem ser aprovados.")
-        if corte.generation_status != "not_requested":
-            raise CutTransitionError("Este corte ja possui uma solicitacao de geracao.")
 
-        corte.titulo = title.strip()[:255]
-        corte.inicio = start
-        corte.fim = end
-        corte.status = "aprovado"
-        corte.generation_status = "pending"
+        corte = db.session.get(Corte, cut_id)
+        db.session.refresh(corte)
         create_outbox_task(
             TASK_GENERATE_VIDEO,
             dedupe_key=f"generate-cut:{corte.id}",
@@ -50,12 +58,21 @@ def approve_cut(cut_id, title, start, end):
 
 def reject_cut(cut_id):
     try:
-        corte = db.session.execute(
-            select(Corte).where(Corte.id == cut_id).with_for_update()
-        ).scalar_one()
-        if corte.status != "sugerido":
+        result = db.session.execute(
+            update(Corte)
+            .where(
+                Corte.id == cut_id,
+                Corte.status == "sugerido",
+                Corte.generation_status == "not_requested",
+            )
+            .values(status="rejeitado")
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
             raise CutTransitionError("Somente cortes sugeridos podem ser rejeitados.")
-        corte.status = "rejeitado"
+
+        corte = db.session.get(Corte, cut_id)
+        db.session.refresh(corte)
         db.session.commit()
         return corte
     except Exception:

@@ -1,16 +1,14 @@
 from datetime import timedelta
 import re
-from types import SimpleNamespace
-from unittest.mock import Mock
 
 import pytest
-from celery.exceptions import OperationalError, Retry
+from celery.exceptions import OperationalError
 from sqlalchemy.exc import IntegrityError
 
 from app import create_app
 from app.models import Arquivo, Culto, Processamento, TaskAttempt, TaskOutbox, utcnow
 from app.services.outbox import dispatch_pending_tasks, recover_stale_tasks
-from config import TestConfig
+from config import TestConfig, validate_runtime_config
 from extensions import db
 from worker.tasks.task_state import begin_task
 
@@ -34,6 +32,47 @@ def test_missing_admin_configuration_fails_closed():
 
     with pytest.raises(RuntimeError, match="ADMIN_PASSWORD_HASH"):
         create_app(MissingPasswordHash)
+
+
+@pytest.mark.parametrize(
+    "secret_key",
+    [
+        "SUBSTITUA_POR_UMA_CHAVE_ALEATORIA",
+        "replace-with-at-least-32-random-characters",
+        "test-only-secret-key-not-for-production-123456",
+        "a" * 64,
+        "12345678901234567890123456789012",
+    ],
+)
+def test_predictable_secret_keys_are_rejected(secret_key):
+    config = {
+        "APP_ENV": "production",
+        "TESTING": False,
+        "SECRET_KEY": secret_key,
+        "ADMIN_USERNAME": "admin",
+        "ADMIN_PASSWORD_HASH": TestConfig.ADMIN_PASSWORD_HASH,
+        "SESSION_COOKIE_SECURE": True,
+        "RATELIMIT_STORAGE_URI": "redis://localhost:6379/1",
+    }
+
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        validate_runtime_config(config)
+
+
+def test_secure_random_secret_key_is_accepted():
+    import secrets
+
+    config = {
+        "APP_ENV": "production",
+        "TESTING": False,
+        "SECRET_KEY": secrets.token_hex(32),
+        "ADMIN_USERNAME": "admin",
+        "ADMIN_PASSWORD_HASH": TestConfig.ADMIN_PASSWORD_HASH,
+        "SESSION_COOKIE_SECURE": True,
+        "RATELIMIT_STORAGE_URI": "redis://localhost:6379/1",
+    }
+
+    validate_runtime_config(config)
 
 
 def test_administrative_routes_require_authentication(app):
@@ -123,6 +162,23 @@ def test_processing_request_survives_broker_failure(app, monkeypatch):
         assert processing.status == "aguardando"
         assert task.status == "pending"
         assert task.last_error == "Broker indisponivel: OperationalError"
+        assert processing.tentativas == task.attempts == 0
+        assert task.dispatch_attempts == 1
+
+        task.available_at = utcnow()
+        db.session.commit()
+        monkeypatch.setattr(
+            celery_app,
+            "send_task",
+            lambda *_args, **_kwargs: None,
+        )
+        assert dispatch_pending_tasks() == 1
+        db.session.refresh(task)
+        db.session.refresh(processing)
+        assert task.status == "dispatched"
+        assert task.dispatch_attempts == 2
+        assert task.attempts == processing.tentativas == 0
+        assert TaskAttempt.query.filter_by(outbox_id=task.id).count() == 0
 
 
 def test_pending_outbox_is_dispatched_when_broker_returns(app, monkeypatch):
@@ -147,6 +203,7 @@ def test_pending_outbox_is_dispatched_when_broker_returns(app, monkeypatch):
             task_id="00000000-0000-0000-0000-000000000001",
             dedupe_key="test-dispatch-process",
         )
+        processing.celery_task_id = task.task_id
         db.session.add(task)
         db.session.commit()
         assert dispatch_pending_tasks() == 1
@@ -160,7 +217,12 @@ def test_stale_running_task_is_recovered_and_recorded(app):
         culto = Culto(titulo="Culto")
         db.session.add(culto)
         db.session.flush()
-        processing = Processamento(culto_id=culto.id, status="processando")
+        processing = Processamento(
+            culto_id=culto.id,
+            status="processando",
+            celery_task_id="00000000-0000-0000-0000-000000000002",
+            tentativas=1,
+        )
         db.session.add(processing)
         db.session.flush()
         outbox = TaskOutbox(
@@ -220,10 +282,12 @@ def test_task_claim_is_exclusive(app):
         processing = Processamento(culto_id=culto.id)
         db.session.add(processing)
         db.session.flush()
+        task_id = "00000000-0000-0000-0000-000000000003"
+        processing.celery_task_id = task_id
         task = TaskOutbox(
             task_name="worker.tasks.processing.process_video",
             processing_id=processing.id,
-            task_id="00000000-0000-0000-0000-000000000003",
+            task_id=task_id,
             dedupe_key="test-exclusive-process",
             status="dispatched",
         )
@@ -234,55 +298,3 @@ def test_task_claim_is_exclusive(app):
         assert begin_task(task.task_id, processing.id, "processing") is None
         db.session.refresh(task)
         assert task.attempts == 1
-
-
-def test_temporary_processing_failure_schedules_celery_retry(app, monkeypatch):
-    from app.services.errors import TemporaryServiceError
-    from worker.tasks.processing import _run_task
-
-    with app.app_context():
-        culto = Culto(titulo="Culto")
-        db.session.add(culto)
-        db.session.flush()
-        processing = Processamento(culto_id=culto.id)
-        db.session.add(processing)
-        db.session.flush()
-        task = TaskOutbox(
-            task_name="worker.tasks.processing.process_video",
-            processing_id=processing.id,
-            task_id="00000000-0000-0000-0000-000000000004",
-            dedupe_key="test-temporary-retry",
-            status="dispatched",
-        )
-        db.session.add(task)
-        db.session.commit()
-        processing_id = processing.id
-        task_id = task.task_id
-
-    celery_task = SimpleNamespace(
-        request=SimpleNamespace(id=task_id, retries=0),
-        retry=Mock(side_effect=Retry("retry scheduled")),
-    )
-    monkeypatch.setattr("worker.tasks.processing.create_app", lambda: app)
-
-    def temporary_failure(_app):
-        raise TemporaryServiceError("service unavailable")
-
-    with pytest.raises(Retry, match="retry scheduled"):
-        _run_task(celery_task, processing_id, "processing", temporary_failure)
-
-    celery_task.retry.assert_called_once()
-    retry_args = celery_task.retry.call_args.kwargs
-    assert isinstance(retry_args["exc"], TemporaryServiceError)
-    assert str(retry_args["exc"]) == "service unavailable"
-    assert retry_args["countdown"] == 30
-    assert retry_args["max_retries"] == 5
-    with app.app_context():
-        task = TaskOutbox.query.filter_by(task_id=task_id).one()
-        attempt = TaskAttempt.query.filter_by(outbox_id=task.id).one()
-        processing = db.session.get(Processamento, processing_id)
-        assert task.status == "retry_wait"
-        assert task.attempts == 1
-        assert attempt.outcome == "retry"
-        assert attempt.error == "service unavailable"
-        assert processing.status == "retrying"

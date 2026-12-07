@@ -261,6 +261,36 @@ class TaskOutbox(db.Model):
         Index("ix_task_outbox_dispatch", "status", "available_at"),
         Index("ix_task_outbox_processing", "processing_id"),
         Index("ix_task_outbox_cut", "cut_id"),
+        Index(
+            "uq_task_outbox_active_processing",
+            "processing_id",
+            unique=True,
+            sqlite_where=text(
+                "processing_id IS NOT NULL AND "
+                "task_name = 'worker.tasks.processing.process_video' AND "
+                "status IN ('pending','dispatching','dispatched','running','retry_wait')"
+            ),
+            postgresql_where=text(
+                "processing_id IS NOT NULL AND "
+                "task_name = 'worker.tasks.processing.process_video' AND "
+                "status IN ('pending','dispatching','dispatched','running','retry_wait')"
+            ),
+        ),
+        Index(
+            "uq_task_outbox_active_cut",
+            "cut_id",
+            unique=True,
+            sqlite_where=text(
+                "cut_id IS NOT NULL AND "
+                "task_name = 'worker.tasks.processing.generate_video' AND "
+                "status IN ('pending','dispatching','dispatched','running','retry_wait')"
+            ),
+            postgresql_where=text(
+                "cut_id IS NOT NULL AND "
+                "task_name = 'worker.tasks.processing.generate_video' AND "
+                "status IN ('pending','dispatching','dispatched','running','retry_wait')"
+            ),
+        ),
     )
 
 

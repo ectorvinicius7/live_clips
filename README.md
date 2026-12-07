@@ -79,6 +79,12 @@ python -m pip install -r requirements-worker.txt
 
 No Python 3.13, a compatibilidade do Whisper e do PyTorch deve ser validada no ambiente do worker. O projeto nao instala Whisper automaticamente como parte das dependencias principais.
 
+Para o servidor web de producao, instale tambem:
+
+```text
+python -m pip install -r requirements-production.txt
+```
+
 ## Configuracao
 
 Copie o exemplo:
@@ -137,6 +143,8 @@ $env:FLASK_APP="run.py"
 .\\.venv\\Scripts\\flask.exe db upgrade
 ```
 
+A migracao incremental valida arquivos/videos legados e tarefas ativas duplicadas antes de aplicar constraints e indices; se encontrar registros invalidos, aborta com amostras dos IDs sem apagar dados. Corrija os registros manualmente e execute novamente. Em producao, pause os workers e o Beat durante a migracao para manter os contadores historicos de execucao consistentes.
+
 ## FFmpeg
 
 Instale FFmpeg e confirme:
@@ -158,29 +166,45 @@ CELERY_RESULT_BACKEND=redis://localhost:6379/0
 Sem Redis, a aplicacao web continua funcionando e registra processamentos no PostgreSQL/SQLite.
 As solicitacoes sao gravadas primeiro na tabela `task_outbox`; o envio ao Redis e posterior e repetivel. O estado, tentativas e erros da outbox permanecem no banco.
 
-## Executar
+## Executar em desenvolvimento
 
-Flask:
+O servidor embutido e destinado somente ao desenvolvimento local:
 
 ```powershell
 .\\.venv\\Scripts\\python.exe run.py
 ```
 
-Worker no Windows:
+Worker e Beat juntos sao convenientes apenas em desenvolvimento no Windows:
 
 ```powershell
 .\\.venv\\Scripts\\celery.exe -A worker.celery_app.celery_app worker -B --pool=solo --loglevel=info
 ```
 
-`-B` inicia Celery Beat junto com o worker para desenvolvimento local. O worker importa explicitamente `worker.tasks.processing`, que registra `process_video`, `generate_video` e o despachante periodico da outbox.
+`-B` inicia Celery Beat junto com o worker. O app Celery importa `worker.tasks.processing`, que registra `process_video`, `generate_video` e o despachante periodico da outbox.
 
-Em producao, execute Beat como processo separado:
+## Executar em producao
+
+Configure `APP_ENV=production`, `SECRET_KEY`, credenciais administrativas, PostgreSQL, Redis e HTTPS antes de iniciar os servicos. O `run.py` recusa iniciar o servidor embutido nesse modo.
+
+Depois de instalar `requirements-production.txt` e aplicar as migracoes, inicie o Flask por Gunicorn:
+
+```sh
+gunicorn --workers 2 --bind 0.0.0.0:8000 run:app
+```
+
+Inicie o worker Celery como processo separado, instalando tambem as dependencias de `requirements-worker.txt` no ambiente do worker:
+
+```sh
+celery -A worker.celery_app.celery_app worker --loglevel=info
+```
+
+Celery Beat tambem deve rodar como processo separado para despachar e recuperar tarefas periodicamente:
 
 ```text
 celery -A worker.celery_app.celery_app beat --loglevel=info
 ```
 
-O despachante busca tarefas pendentes a cada 30 segundos. Ele tambem recupera mensagens em `dispatching` abandonadas e tarefas `running`/`dispatched` sem atividade por mais do que `TASK_OUTBOX_STALE_AFTER_SECONDS` (padrao: 6 horas). A entrega e *at least once*; o ID duravel e as transicoes atomicas de banco tornam as tarefas idempotentes. Se Beat estiver parado, a outbox continua persistida e pode ser drenada manualmente:
+O despachante busca tarefas pendentes a cada 30 segundos. Ele tambem recupera mensagens em `dispatching` abandonadas e tarefas `running`/`dispatched` sem atividade por mais do que `TASK_OUTBOX_STALE_AFTER_SECONDS` (padrao: 6 horas). A entrega e *at least once*. `TaskOutbox.dispatch_attempts` conta tentativas de publicacao no broker; `TaskOutbox.attempts` e `TaskAttempt` contam execucoes reivindicadas pelo worker, e `Processamento.tentativas` reflete as execucoes de `process_video`. Reenviar ao broker nao incrementa tentativas de execucao. IDs estaveis, reivindicacao atomica e constraints de alvo evitam duplicacao. Se Beat estiver parado, a outbox continua persistida e pode ser drenada manualmente:
 
 ```powershell
 $env:FLASK_APP="run.py"
@@ -219,6 +243,8 @@ O sistema valida intervalos, duracao e limite em relacao ao video. A transcricao
 ```
 
 Os testes usam SQLite em memoria e mocks para integracoes externas. Eles nao chamam YouTube, IA, Redis ou Whisper reais.
+Os retries Celery sao executados em modo eager com as dependencias do pipeline simuladas; isso verifica as execucoes/retries da tarefa, mas nao entrega, agendamento ou recuperacao de mensagens via Redis. A recuperacao da outbox e testada sem um broker real.
+As migracoes sao aplicadas e o DDL e inspecionado em SQLite em memoria. PostgreSQL e Redis reais nao foram validados por essa suite; execute testes de integracao nesses servicos antes de implantar.
 
 ## Limites conhecidos
 

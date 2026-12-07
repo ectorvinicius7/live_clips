@@ -7,7 +7,7 @@
     <div>
         <span class="status status-{{ processamento.status }}">{{ processamento.status }}</span>
         <h2>{{ processamento.etapa_atual }}</h2>
-        <p>Iniciado em {{ processamento.criado_em.strftime('%d/%m/%Y %H:%M') }} | Tentativas: {{ processamento.tentativas }}</p>
+        <p>Iniciado em {{ processamento.criado_em.strftime('%d/%m/%Y %H:%M') }} | Execucoes do pipeline: {{ processamento.tentativas }}</p>
     </div>
     {% if processamento.status in ['aguardando_aprovacao', 'concluido', 'gerando_videos'] %}
         <a class="button" href="{{ url_for('processing.cortes', processamento_id=processamento.id) }}">Revisar cortes</a>
