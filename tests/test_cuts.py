@@ -1,6 +1,50 @@
-from app.models import Corte, Culto, Processamento, TaskOutbox
+from app.models import Arquivo, Corte, Culto, Processamento, TaskOutbox
 from extensions import db
 from tests.conftest import csrf_token
+
+
+def test_cut_review_previews_the_processing_original(client, app):
+    with app.app_context():
+        culto = Culto(titulo="Culto")
+        db.session.add(culto)
+        db.session.flush()
+        original = Arquivo(
+            culto_id=culto.id,
+            tipo="video_original",
+            caminho="uploads/original.mp4",
+            tamanho=128,
+        )
+        newer = Arquivo(
+            culto_id=culto.id,
+            tipo="video_original",
+            caminho="uploads/newer.mp4",
+            tamanho=128,
+        )
+        db.session.add_all([original, newer])
+        db.session.flush()
+        processamento = Processamento(culto_id=culto.id, arquivo_id=original.id)
+        db.session.add(processamento)
+        db.session.flush()
+        db.session.add(
+            Corte(
+                culto_id=culto.id,
+                processamento_id=processamento.id,
+                inicio=10,
+                fim=70,
+                transcricao="Mensagem",
+                titulo="Corte",
+            )
+        )
+        db.session.commit()
+        processing_id = processamento.id
+        original_id = original.id
+        newer_id = newer.id
+
+    response = client.get(f"/processamentos/{processing_id}/cortes")
+
+    assert response.status_code == 200
+    assert f"/arquivos/{original_id}#t=".encode() in response.data
+    assert f"/arquivos/{newer_id}#t=".encode() not in response.data
 
 
 def test_reject_and_edit_cut(client, app, monkeypatch):

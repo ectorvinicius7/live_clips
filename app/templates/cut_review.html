@@ -12,7 +12,7 @@
         </div>
         <span class="status status-{{ corte.status }}">{{ corte.status }}</span>
     </div>
-    {% set arquivo = processamento.culto.arquivos|selectattr('tipo','equalto','video_original')|list|first %}
+    {% set arquivo = processamento.arquivo_original %}
     {% if arquivo %}
     <video class="cut-video" controls preload="metadata">
         <source src="{{ url_for('processing.arquivo_original', arquivo_id=arquivo.id) }}#t={{ corte.inicio }},{{ corte.fim }}" type="video/mp4">

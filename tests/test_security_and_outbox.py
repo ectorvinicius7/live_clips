@@ -13,6 +13,14 @@ from extensions import db
 from worker.tasks.task_state import begin_task
 
 
+class _StorageAvailability:
+    def __init__(self, available):
+        self.available = available
+
+    def exists(self, _path):
+        return self.available
+
+
 def _login_token(client):
     response = client.get("/login")
     match = re.search(rb'name="csrf_token" value="([^"]+)"', response.data)
@@ -133,23 +141,28 @@ def test_login_rate_limit_blocks_excessive_attempts(app):
 
 
 def test_processing_request_survives_broker_failure(app, monkeypatch):
-    from app.services.processing_service import create_processing_request
+    from app.services import processing_service
     from worker.celery_app import celery_app
 
+    monkeypatch.setattr(
+        processing_service,
+        "get_storage",
+        lambda: _StorageAvailability(available=True),
+    )
     with app.app_context():
         culto = Culto(titulo="Culto")
         db.session.add(culto)
         db.session.flush()
-        db.session.add(
-            Arquivo(
-                culto_id=culto.id,
-                tipo="video_original",
-                caminho="uploads/original.mp4",
-                tamanho=128,
-            )
+        original = Arquivo(
+            culto_id=culto.id,
+            tipo="video_original",
+            caminho="uploads/original.mp4",
+            tamanho=128,
         )
+        db.session.add(original)
         db.session.commit()
         culto_id = culto.id
+        original_id = original.id
 
     def broker_offline(*_args, **_kwargs):
         raise OperationalError("redis unavailable")
@@ -157,8 +170,9 @@ def test_processing_request_survives_broker_failure(app, monkeypatch):
     monkeypatch.setattr(celery_app, "send_task", broker_offline)
     with app.app_context():
         culto = db.session.get(Culto, culto_id)
-        processing = create_processing_request(culto)
+        processing = processing_service.create_processing_request(culto)
         task = TaskOutbox.query.filter_by(processing_id=processing.id).one()
+        assert processing.arquivo_id == original_id
         assert processing.status == "aguardando"
         assert task.status == "pending"
         assert task.last_error == "Broker indisponivel: OperationalError"
@@ -179,6 +193,35 @@ def test_processing_request_survives_broker_failure(app, monkeypatch):
         assert task.dispatch_attempts == 2
         assert task.attempts == processing.tentativas == 0
         assert TaskAttempt.query.filter_by(outbox_id=task.id).count() == 0
+
+
+def test_processing_request_requires_the_original_file_to_exist(app, monkeypatch):
+    from app.services import processing_service
+
+    monkeypatch.setattr(
+        processing_service,
+        "get_storage",
+        lambda: _StorageAvailability(available=False),
+    )
+    with app.app_context():
+        culto = Culto(titulo="Culto sem arquivo fisico")
+        db.session.add(culto)
+        db.session.flush()
+        db.session.add(
+            Arquivo(
+                culto_id=culto.id,
+                tipo="video_original",
+                caminho="uploads/missing.mp4",
+                tamanho=128,
+            )
+        )
+        db.session.commit()
+
+        with pytest.raises(ValueError, match="nao esta disponivel"):
+            processing_service.create_processing_request(culto)
+
+        assert Processamento.query.filter_by(culto_id=culto.id).count() == 0
+        assert TaskOutbox.query.count() == 0
 
 
 def test_pending_outbox_is_dispatched_when_broker_returns(app, monkeypatch):

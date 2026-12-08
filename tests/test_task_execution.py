@@ -1,4 +1,5 @@
 import uuid
+from datetime import timedelta
 
 import pytest
 
@@ -9,6 +10,8 @@ from app.models import (
     Processamento,
     TaskAttempt,
     TaskOutbox,
+    VideoGerado,
+    utcnow,
 )
 from app.services.errors import PermanentServiceError, TemporaryServiceError
 from app.services.outbox import TASK_GENERATE_VIDEO, TASK_PROCESS_VIDEO
@@ -32,6 +35,17 @@ class _MemoryPath:
     def mkdir(self, **_kwargs):
         return None
 
+    @property
+    def name(self):
+        return self.value.replace("\\", "/").rsplit("/", 1)[-1]
+
+    def with_suffix(self, suffix):
+        base = self.value.rsplit(".", 1)[0]
+        return _MemoryPath(f"{base}{suffix}")
+
+    def stat(self):
+        return type("Stat", (), {"st_size": 128})()
+
     def __str__(self):
         return self.value
 
@@ -53,26 +67,27 @@ class _FakeAIProvider:
         ]
 
 
-def _create_processing_task(app):
+def _create_processing_task(app, associate_original=True):
     with app.app_context():
         culto = Culto(titulo="Retry test")
         db.session.add(culto)
         db.session.flush()
+        original = Arquivo(
+            culto_id=culto.id,
+            tipo="video_original",
+            caminho="uploads/original.mp4",
+            tamanho=128,
+        )
+        db.session.add(original)
+        db.session.flush()
         task_id = str(uuid.uuid4())
         processamento = Processamento(
             culto_id=culto.id,
+            arquivo_id=original.id if associate_original else None,
             celery_task_id=task_id,
         )
         db.session.add(processamento)
         db.session.flush()
-        db.session.add(
-            Arquivo(
-                culto_id=culto.id,
-                tipo="video_original",
-                caminho="uploads/original.mp4",
-                tamanho=128,
-            )
-        )
         outbox = TaskOutbox(
             task_name=TASK_PROCESS_VIDEO,
             processing_id=processamento.id,
@@ -91,8 +106,17 @@ def _create_generation_task(app, cut_status, generation_status):
         culto = Culto(titulo="Generation test")
         db.session.add(culto)
         db.session.flush()
+        original = Arquivo(
+            culto_id=culto.id,
+            tipo="video_original",
+            caminho="uploads/original.mp4",
+            tamanho=128,
+        )
+        db.session.add(original)
+        db.session.flush()
         processamento = Processamento(
             culto_id=culto.id,
+            arquivo_id=original.id,
             status="gerando_videos",
         )
         db.session.add(processamento)
@@ -109,14 +133,6 @@ def _create_generation_task(app, cut_status, generation_status):
         )
         db.session.add(corte)
         db.session.flush()
-        db.session.add(
-            Arquivo(
-                culto_id=culto.id,
-                tipo="video_original",
-                caminho="uploads/original.mp4",
-                tamanho=128,
-            )
-        )
         task_id = str(uuid.uuid4())
         outbox = TaskOutbox(
             task_name=TASK_GENERATE_VIDEO,
@@ -248,6 +264,136 @@ def test_permanent_failure_is_not_retried(app, monkeypatch):
         assert processamento.tentativas == outbox.attempts == 1
         assert len(attempts) == 1
         assert attempts[0].outcome == "failed"
+
+
+def test_process_video_keeps_the_file_bound_before_a_later_upload(app, monkeypatch):
+    processamento_id, task_id, _outbox_id = _create_processing_task(app)
+    with app.app_context():
+        processamento = db.session.get(Processamento, processamento_id)
+        original_id = processamento.arquivo_id
+        db.session.add(
+            Arquivo(
+                culto_id=processamento.culto_id,
+                tipo="video_original",
+                caminho="uploads/newer.mp4",
+                tamanho=256,
+                criado_em=utcnow() + timedelta(days=1),
+            )
+        )
+        db.session.commit()
+        assert processamento.arquivo_id == original_id
+
+    _prepare_worker(monkeypatch, app)
+    probe_paths = []
+    ffmpeg_calls = []
+    monkeypatch.setattr(
+        worker_tasks,
+        "probe_duration",
+        lambda path: probe_paths.append(str(path)) or 60.0,
+    )
+    monkeypatch.setattr(
+        worker_tasks,
+        "transcribe",
+        lambda *_args: [{"inicio": 0.0, "fim": 30.0, "texto": "Mensagem"}],
+    )
+    monkeypatch.setattr(worker_tasks, "get_ai_provider", lambda: _FakeAIProvider())
+    monkeypatch.setattr(
+        worker_tasks,
+        "run_ffmpeg",
+        lambda arguments, **_kwargs: ffmpeg_calls.append(arguments),
+    )
+
+    result = _apply_eager(
+        worker_tasks.process_video,
+        [processamento_id],
+        task_id,
+        monkeypatch,
+    )
+
+    assert result.state == "SUCCESS"
+    assert probe_paths == ["uploads/original.mp4"]
+    assert ffmpeg_calls[0][ffmpeg_calls[0].index("-i") + 1] == "uploads/original.mp4"
+
+
+def test_generation_uses_the_original_file_bound_to_the_processing(app, monkeypatch):
+    corte_id, processamento_id, _outbox_id, task_id = _create_generation_task(
+        app,
+        cut_status="aprovado",
+        generation_status="pending",
+    )
+    with app.app_context():
+        processamento = db.session.get(Processamento, processamento_id)
+        db.session.add(
+            Arquivo(
+                culto_id=processamento.culto_id,
+                tipo="video_original",
+                caminho="uploads/newer.mp4",
+                tamanho=256,
+                criado_em=utcnow() + timedelta(days=1),
+            )
+        )
+        db.session.commit()
+
+    _prepare_worker(monkeypatch, app)
+    probe_paths = []
+    ffmpeg_calls = []
+    monkeypatch.setattr(
+        worker_tasks,
+        "probe_duration",
+        lambda path: probe_paths.append(str(path)) or 60.0,
+    )
+    monkeypatch.setattr(worker_tasks, "write_subtitle_file", lambda *_args: None)
+    monkeypatch.setattr(
+        worker_tasks,
+        "run_ffmpeg",
+        lambda arguments, **_kwargs: ffmpeg_calls.append(arguments),
+    )
+
+    result = worker_tasks.generate_video.apply(
+        args=[corte_id],
+        task_id=task_id,
+        throw=False,
+    )
+
+    assert result.state == "SUCCESS"
+    assert probe_paths == ["uploads/original.mp4"]
+    assert ffmpeg_calls[0][ffmpeg_calls[0].index("-i") + 1] == "uploads/original.mp4"
+    with app.app_context():
+        processing = db.session.get(Processamento, processamento_id)
+        original = Arquivo.query.filter_by(caminho="uploads/original.mp4").one()
+        assert processing.arquivo_id == original.id
+        assert VideoGerado.query.filter_by(corte_id=corte_id).count() == 1
+
+
+def test_legacy_processing_without_source_fails_without_using_another_upload(
+    app, monkeypatch
+):
+    processamento_id, task_id, outbox_id = _create_processing_task(
+        app,
+        associate_original=False,
+    )
+
+    _prepare_worker(monkeypatch, app)
+    probe_paths = []
+    monkeypatch.setattr(
+        worker_tasks,
+        "probe_duration",
+        lambda path: probe_paths.append(str(path)) or 60.0,
+    )
+    result = worker_tasks.process_video.apply(
+        args=[processamento_id],
+        task_id=task_id,
+        throw=False,
+    )
+
+    assert result.state == "SUCCESS"
+    assert probe_paths == []
+    with app.app_context():
+        processamento = db.session.get(Processamento, processamento_id)
+        outbox = db.session.get(TaskOutbox, outbox_id)
+        assert processamento.status == "falhou"
+        assert "arquivo original associado" in processamento.erro
+        assert outbox.status == "failed"
 
 
 def test_rejected_cut_cannot_start_video_generation(app, monkeypatch):

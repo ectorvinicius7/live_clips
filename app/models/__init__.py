@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Index, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Index, UniqueConstraint, event, select, text
+from sqlalchemy.orm import Session, validates
 
 from extensions import db
 
@@ -43,6 +44,11 @@ class Processamento(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     culto_id = db.Column(db.Integer, db.ForeignKey("cultos.id", ondelete="CASCADE"), nullable=False)
+    arquivo_id = db.Column(
+        db.Integer,
+        db.ForeignKey("arquivos.id", name="fk_processamentos_arquivo"),
+        nullable=True,
+    )
     status = db.Column(db.String(32), nullable=False, default="aguardando")
     etapa_atual = db.Column(db.String(64), nullable=False, default="aguardando")
     erro = db.Column(db.Text, nullable=True)
@@ -54,6 +60,11 @@ class Processamento(db.Model):
     )
 
     culto = db.relationship("Culto", back_populates="processamentos")
+    arquivo_original = db.relationship(
+        "Arquivo",
+        back_populates="processamentos",
+        foreign_keys=[arquivo_id],
+    )
     cortes = db.relationship(
         "Corte",
         back_populates="processamento",
@@ -81,7 +92,15 @@ class Processamento(db.Model):
             ),
         ),
         Index("ix_processamentos_culto_status", "culto_id", "status"),
+        Index("ix_processamentos_arquivo_id", "arquivo_id"),
     )
+
+    @validates("arquivo_id")
+    def validar_arquivo_original_imutavel(self, _key, arquivo_id):
+        del _key
+        if self.arquivo_id is not None and arquivo_id != self.arquivo_id:
+            raise ValueError("O arquivo original de um processamento e imutavel.")
+        return arquivo_id
 
     def atualizar_status(self, status, etapa=None, erro=None):
         statuses = {
@@ -177,6 +196,11 @@ class Arquivo(db.Model):
     criado_em = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow)
 
     culto = db.relationship("Culto", back_populates="arquivos")
+    processamentos = db.relationship(
+        "Processamento",
+        back_populates="arquivo_original",
+        foreign_keys="Processamento.arquivo_id",
+    )
 
     __table_args__ = (
         CheckConstraint("tamanho > 0", name="ck_arquivos_tamanho"),
@@ -317,3 +341,20 @@ class TaskAttempt(db.Model):
         ),
         Index("ix_task_attempts_outbox", "outbox_id", "attempt_number"),
     )
+
+
+@event.listens_for(Session, "before_flush")
+def prevent_deleting_cultos_with_bound_originals(session, _flush_context, _instances):
+    for instance in session.deleted:
+        if not isinstance(instance, Culto):
+            continue
+        associated_processing = session.connection().execute(
+            select(Processamento.id).where(
+                Processamento.culto_id == instance.id,
+                Processamento.arquivo_id.is_not(None),
+            )
+        ).first()
+        if associated_processing:
+            raise ValueError(
+                "Culto com processamento associado nao pode ser excluido."
+            )

@@ -6,7 +6,7 @@ from celery.exceptions import Retry
 from sqlalchemy.exc import OperationalError as DatabaseOperationalError
 
 from app import create_app
-from app.models import Arquivo, Corte, Processamento, VideoGerado
+from app.models import Corte, Processamento, VideoGerado
 from app.services.ai import get_ai_provider
 from app.services.errors import ConfigurationError, PermanentServiceError, TemporaryServiceError
 from app.services.outbox import dispatch_pending_tasks as dispatch_outbox
@@ -239,16 +239,15 @@ def process_video(self, processamento_id):
         processamento = db.session.get(Processamento, processamento_id)
         if not processamento:
             raise PermanentServiceError("Processamento nao encontrado.")
-        original = (
-            Arquivo.query.filter_by(
-                culto_id=processamento.culto_id,
-                tipo="video_original",
+        original = processamento.arquivo_original
+        if (
+            original is None
+            or original.tipo != "video_original"
+            or original.culto_id != processamento.culto_id
+        ):
+            raise PermanentServiceError(
+                "O arquivo original associado ao processamento nao existe ou e invalido."
             )
-            .order_by(Arquivo.criado_em.desc())
-            .first()
-        )
-        if not original:
-            raise PermanentServiceError("Arquivo original nao encontrado.")
 
         storage = get_storage()
         video_path = storage.absolute_path(original.caminho)
@@ -328,21 +327,22 @@ def generate_video(self, corte_id):
             raise PermanentServiceError("Corte nao encontrado.")
         if corte.status != "aprovado":
             raise PermanentServiceError("Somente cortes aprovados podem ser gerados.")
+        processamento = db.session.get(Processamento, corte.processamento_id)
+        if not processamento or processamento.culto_id != corte.culto_id:
+            raise PermanentServiceError("O processamento associado ao corte e invalido.")
+        original = processamento.arquivo_original
+        if (
+            original is None
+            or original.tipo != "video_original"
+            or original.culto_id != processamento.culto_id
+        ):
+            raise PermanentServiceError(
+                "O arquivo original associado ao processamento nao existe ou e invalido."
+            )
         if VideoGerado.query.filter_by(corte_id=corte.id).first():
             corte.generation_status = "completed"
             db.session.commit()
             return
-
-        original = (
-            Arquivo.query.filter_by(
-                culto_id=corte.culto_id,
-                tipo="video_original",
-            )
-            .order_by(Arquivo.criado_em.desc())
-            .first()
-        )
-        if not original:
-            raise PermanentServiceError("Arquivo original nao encontrado.")
 
         storage = get_storage()
         source = storage.absolute_path(original.caminho)

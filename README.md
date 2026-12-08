@@ -145,6 +145,20 @@ $env:FLASK_APP="run.py"
 
 A migracao incremental valida arquivos/videos legados e tarefas ativas duplicadas antes de aplicar constraints e indices; se encontrar registros invalidos, aborta com amostras dos IDs sem apagar dados. Corrija os registros manualmente e execute novamente. Em producao, pause os workers e o Beat durante a migracao para manter os contadores historicos de execucao consistentes.
 
+A migracao que vincula processamentos a arquivos originais preenche a associacao somente quando existe exatamente um MP4 original para o culto. Processamentos antigos sem arquivo ou com varios originais permanecem sem associacao; o worker nao escolhe outro arquivo como substituto e registra falha clara se tentar executa-los. Novos processamentos exigem um arquivo original existente e guardam seu ID.
+
+Uma migracao posterior instala triggers no SQLite e no PostgreSQL: novas insercoes precisam apontar para um `video_original` existente do mesmo culto, e uma associacao definida nao pode ser substituida nem ter seus dados de identidade alterados ou ser excluida. Um processamento legado com `arquivo_id` nulo pode receber uma associacao valida uma unica vez.
+
+A migracao de integridade tambem bloqueia substituicoes SQLite via `INSERT OR REPLACE`, cobrindo conflitos de chave primaria, caminho/tarefa unica e processamento ativo. Um culto nao pode ser excluido enquanto tiver um processamento vinculado a arquivo original; essa regra vale para SQL direto e para exclusoes pela ORM. Cultos sem processamentos associados podem ser excluidos normalmente, incluindo seus arquivos e processamentos legados ainda sem arquivo.
+
+Um processamento que ja possui `arquivo_id` nao pode ser excluido, nem diretamente nem por cascata; a protecao e aplicada no banco. Processamentos legados ainda sem associacao podem ser excluidos conforme a politica anterior ou receber uma associacao valida uma unica vez. Nao ha uma rota de exclusao de processamentos; o worker exclui cortes antigos durante uma nova analise, nao o processamento. Para remover futuramente processamentos associados, implemente um fluxo de arquivamento que preserve o historico, em vez de apagar sua origem.
+
+No PostgreSQL, as operacoes que criam/alteram associacoes, alteram os campos de identidade (`id`, `culto_id`, `tipo`, `caminho`) ou excluem arquivos, e que excluem cultos, exigem transacoes `READ COMMITTED`. Os triggers rejeitam explicitamente `REPEATABLE READ` e `SERIALIZABLE`, pois seus snapshots nao permitem garantir a verificacao sem essa restricao. Para executar os testes opcionais em PostgreSQL, defina `LIVE_CLIPS_TEST_POSTGRESQL_URL` apontando para um banco descartavel; o teste cria e remove somente um schema temporario com nome exclusivo.
+
+A associacao no banco nao detecta a substituicao externa dos bytes do arquivo mantendo o mesmo caminho. SHA-256 com verificacao antes do processamento e da geracao fica como melhoria futura.
+
+Associacoes historicas potencialmente adulteradas nao sao reconstruidas automaticamente: o arquivo atualmente presente no caminho pode nao ser o que originou o processamento. Reconcilie esses casos manualmente com backups e evidencias externas antes de associar um arquivo legado.
+
 ## FFmpeg
 
 Instale FFmpeg e confirme:
