@@ -47,10 +47,10 @@ class Config:
     WTF_CSRF_ENABLED = True
     WTF_CSRF_TIME_LIMIT = 3600
     YOUTUBE_API_KEY = os.getenv("YOUTUBE_API_KEY")
-    AI_PROVIDER = os.getenv("AI_PROVIDER", "openai")
-    AI_API_KEY = os.getenv("AI_API_KEY")
-    AI_API_URL = os.getenv("AI_API_URL", "https://api.openai.com/v1/chat/completions")
-    AI_MODEL = os.getenv("AI_MODEL", "gpt-4o-mini")
+    AI_PROVIDER = os.getenv("AI_PROVIDER", "ollama")
+    AI_API_KEY = os.getenv("AI_API_KEY", "")
+    AI_API_URL = os.getenv("AI_API_URL", "http://localhost:11434/api/chat")
+    AI_MODEL = os.getenv("AI_MODEL", "qwen2.5:1.5b")
     WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
     MAX_UPLOAD_SIZE_MB = int(os.getenv("MAX_UPLOAD_SIZE_MB", "500"))
     STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local")
@@ -66,6 +66,10 @@ class TestConfig(Config):
     TESTING = True
     APP_ENV = "testing"
     SECRET_KEY = TEST_SECRET_KEY
+    AI_PROVIDER = "ollama"
+    AI_API_KEY = ""
+    AI_API_URL = "http://localhost:11434/api/chat"
+    AI_MODEL = "qwen2.5:1.5b"
     ADMIN_USERNAME = "test-admin"
     from werkzeug.security import generate_password_hash
 

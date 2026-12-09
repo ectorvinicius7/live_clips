@@ -115,13 +115,25 @@ def make_ai_windows(segments, window_seconds=120, overlap_seconds=20):
     start = 0.0
     while start < end:
         window_end = min(start + window_seconds, end)
-        text = " ".join(
-            segment["texto"]
+        window_segments = [
+            {
+                "inicio": segment["inicio"],
+                "fim": segment["fim"],
+                "texto": segment["texto"],
+            }
             for segment in segments
             if segment["fim"] >= start and segment["inicio"] <= window_end
-        )
+        ]
+        text = " ".join(segment["texto"] for segment in window_segments)
         if text:
-            windows.append({"inicio": start, "fim": window_end, "texto": text})
+            windows.append(
+                {
+                    "inicio": start,
+                    "fim": window_end,
+                    "texto": text,
+                    "segmentos": window_segments,
+                }
+            )
         if window_end >= end:
             break
         start = window_end - overlap_seconds

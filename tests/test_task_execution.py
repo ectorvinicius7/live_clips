@@ -315,6 +315,69 @@ def test_process_video_keeps_the_file_bound_before_a_later_upload(app, monkeypat
     assert ffmpeg_calls[0][ffmpeg_calls[0].index("-i") + 1] == "uploads/original.mp4"
 
 
+def test_process_video_saves_ai_cuts_and_original_whisper_segments(app, monkeypatch):
+    processamento_id, task_id, _outbox_id = _create_processing_task(app)
+    _prepare_worker(monkeypatch, app)
+    monkeypatch.setattr(worker_tasks, "probe_duration", lambda _path: 120.0)
+    whisper_segments = [
+        {"inicio": 10.0, "fim": 20.0, "texto": "Abertura"},
+        {"inicio": 20.0, "fim": 40.0, "texto": "Mensagem central"},
+        {"inicio": 40.0, "fim": 60.0, "texto": "Conclusao"},
+    ]
+    monkeypatch.setattr(
+        worker_tasks,
+        "transcribe",
+        lambda *_args: whisper_segments,
+    )
+    ffmpeg_calls = []
+    monkeypatch.setattr(
+        worker_tasks,
+        "run_ffmpeg",
+        lambda arguments, **_kwargs: ffmpeg_calls.append(arguments),
+    )
+
+    class CapturingAIProvider:
+        def __init__(self):
+            self.calls = 0
+            self.windows = None
+
+        def analyze_segments(self, windows, _duration):
+            self.calls += 1
+            self.windows = windows
+            return [
+                {
+                    "inicio": 15.0,
+                    "fim": 55.0,
+                    "titulo": "Mensagem com começo e conclusão",
+                    "transcricao": "Abertura. Mensagem central. Conclusao.",
+                }
+            ]
+
+    provider = CapturingAIProvider()
+    monkeypatch.setattr(worker_tasks, "get_ai_provider", lambda: provider)
+
+    result = _apply_eager(
+        worker_tasks.process_video,
+        [processamento_id],
+        task_id,
+        monkeypatch,
+    )
+
+    assert result.state == "SUCCESS"
+    assert provider.calls == 1
+    assert provider.windows[0]["segmentos"] == whisper_segments
+    with app.app_context():
+        cut = Corte.query.filter_by(processamento_id=processamento_id).one()
+        assert cut.inicio == 15.0
+        assert cut.fim == 55.0
+        assert cut.transcricao == "Abertura. Mensagem central. Conclusao."
+        assert cut.transcript_segments == [
+            {"inicio": 0.0, "fim": 5.0, "texto": "Abertura"},
+            {"inicio": 5.0, "fim": 25.0, "texto": "Mensagem central"},
+            {"inicio": 25.0, "fim": 40.0, "texto": "Conclusao"},
+        ]
+
+
 def test_generation_uses_the_original_file_bound_to_the_processing(app, monkeypatch):
     corte_id, processamento_id, _outbox_id, task_id = _create_generation_task(
         app,
