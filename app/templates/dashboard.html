@@ -29,4 +29,30 @@
         {% else %}<p class="empty">Nenhum processamento registrado.</p>{% endfor %}
     </article>
 </section>
+<section class="card approved-cuts">
+    <h2>Cortes aprovados</h2>
+    {% for corte in ultimos_cortes_aprovados %}
+        <div class="list-row">
+            <div>
+                <strong>{{ corte.titulo }}</strong>
+                <small>{{ corte.culto.titulo }}</small>
+            </div>
+            {% if corte.videos %}
+                {% set video = corte.videos[0] %}
+                <div class="cut-links">
+                    <a class="button" href="{{ url_for('processing.reproduzir_video', video_id=video.id) }}">Abrir corte</a>
+                    <a class="button secondary" href="{{ url_for('processing.baixar_video', video_id=video.id) }}">Baixar</a>
+                </div>
+            {% elif corte.generation_status == 'failed' %}
+                <span class="status status-falhou">Falha ao gerar</span>
+            {% elif corte.generation_status in ['pending', 'running', 'retrying'] %}
+                <span class="status">Gerando video</span>
+            {% else %}
+                <span class="status status-falhou">Video indisponivel</span>
+            {% endif %}
+        </div>
+    {% else %}
+        <p class="empty">Nenhum corte aprovado ainda.</p>
+    {% endfor %}
+</section>
 {% endblock %}

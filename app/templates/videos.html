@@ -5,7 +5,7 @@
 {% for video in videos %}
     <article class="card video-card">
         <video controls preload="metadata">
-            <source src="{{ url_for('processing.baixar_video', video_id=video.id) }}" type="video/mp4">
+            <source src="{{ url_for('processing.reproduzir_video', video_id=video.id) }}" type="video/mp4">
         </video>
         <h2>{{ video.corte.titulo }}</h2>
         <p>{{ (video.tamanho / 1048576)|round(1) }} MB</p>

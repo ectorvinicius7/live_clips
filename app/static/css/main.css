@@ -61,7 +61,9 @@ input { width: 100%; margin-top: 6px; border: 1px solid var(--border); border-ra
 .cut-heading { display: flex; justify-content: space-between; }
 .cut-video { width: 100%; max-height: 520px; background: #000; border-radius: 8px; }
 .transcription { background: #f7f9fb; border-left: 3px solid var(--primary); padding: 12px; }
-.cut-actions { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 12px; align-items: end; }
+.cut-actions { display: grid; grid-template-columns: minmax(0, 2fr) auto; gap: 12px; align-items: end; }
+.approved-cuts { margin-top: 16px; }
+.cut-links { display: flex; gap: 8px; }
 .video-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .video-card video { width: 100%; aspect-ratio: 9/16; max-height: 420px; background: #000; }
 @media (max-width: 760px) {

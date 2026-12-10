@@ -45,9 +45,11 @@ def test_cut_review_previews_the_processing_original(client, app):
     assert response.status_code == 200
     assert f"/arquivos/{original_id}#t=".encode() in response.data
     assert f"/arquivos/{newer_id}#t=".encode() not in response.data
+    assert b'name="inicio"' not in response.data
+    assert b'name="fim"' not in response.data
 
 
-def test_reject_and_edit_cut(client, app, monkeypatch):
+def test_approve_cut_keeps_suggested_timestamps(client, app, monkeypatch):
     from worker.celery_app import celery_app
 
     monkeypatch.setattr(celery_app, "send_task", lambda *args, **kwargs: None)
@@ -76,8 +78,6 @@ def test_reject_and_edit_cut(client, app, monkeypatch):
         data={
             "csrf_token": csrf_token(client, f"/processamentos/{processamento_id}/cortes"),
             "titulo": "Titulo ajustado",
-            "inicio": "12",
-            "fim": "72",
         },
         follow_redirects=False,
     )
@@ -86,8 +86,8 @@ def test_reject_and_edit_cut(client, app, monkeypatch):
         corte = db.session.get(Corte, corte_id)
         assert corte.status == "aprovado"
         assert corte.titulo == "Titulo ajustado"
-        assert corte.inicio == 12
-        assert corte.fim == 72
+        assert corte.inicio == 10
+        assert corte.fim == 70
 
 
 def test_cut_state_transitions_are_one_way(client, app, monkeypatch):

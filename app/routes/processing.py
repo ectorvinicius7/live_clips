@@ -109,6 +109,24 @@ def videos():
     return render_template("videos.html", videos=videos)
 
 
+@processing_bp.route("/videos/<int:video_id>/stream")
+@login_required
+def reproduzir_video(video_id):
+    video = db.get_or_404(VideoGerado, video_id)
+    from app.services.storage import get_storage
+
+    storage = get_storage()
+    try:
+        path = storage.absolute_path(video.caminho)
+    except RuntimeError:
+        flash("O video nao esta disponivel no armazenamento configurado.", "danger")
+        return redirect(url_for("processing.videos"))
+    if not path.is_file():
+        flash("Arquivo fisico nao encontrado.", "danger")
+        return redirect(url_for("processing.videos"))
+    return send_file(path, mimetype="video/mp4", as_attachment=False)
+
+
 @processing_bp.route("/arquivos/<int:arquivo_id>")
 @login_required
 def arquivo_original(arquivo_id):
