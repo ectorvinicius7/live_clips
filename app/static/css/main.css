@@ -64,6 +64,7 @@ input { width: 100%; margin-top: 6px; border: 1px solid var(--border); border-ra
 .cut-actions { display: grid; grid-template-columns: minmax(0, 2fr) auto; gap: 12px; align-items: end; }
 .approved-cuts { margin-top: 16px; }
 .cut-links { display: flex; gap: 8px; }
+.cut-remove-form { margin: 0; }
 .video-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .video-card video { width: 100%; aspect-ratio: 9/16; max-height: 420px; background: #000; }
 @media (max-width: 760px) {

@@ -3,7 +3,13 @@ from flask import send_file
 
 from app.models import Arquivo, Corte, Culto, Processamento, TaskOutbox, VideoGerado
 from app.routes.auth import login_required
-from app.services.cut_service import CutTransitionError, approve_cut, reject_cut
+from app.services.cut_service import (
+    CutDeletionError,
+    CutTransitionError,
+    approve_cut,
+    delete_approved_cut,
+    reject_cut,
+)
 from app.services.outbox import dispatch_outbox_task
 from app.services.processing_service import create_processing_request
 from app.services.upload_service import UploadError, save_original_upload
@@ -100,6 +106,25 @@ def rejeitar(corte_id):
         return redirect(url_for("processing.cortes", processamento_id=corte.processamento_id))
     flash("Corte rejeitado.", "success")
     return redirect(url_for("processing.cortes", processamento_id=corte.processamento_id))
+
+
+@processing_bp.route("/cortes/<int:corte_id>/remover", methods=["POST"])
+@login_required
+def remover_corte(corte_id):
+    try:
+        file_removed = delete_approved_cut(corte_id)
+    except CutDeletionError as exc:
+        flash(str(exc), "danger")
+        return redirect(url_for("main.dashboard"))
+
+    if file_removed:
+        flash("Corte aprovado e video gerado removidos.", "success")
+    else:
+        flash(
+            "Corte removido, mas nao foi possivel limpar o arquivo gerado.",
+            "warning",
+        )
+    return redirect(url_for("main.dashboard"))
 
 
 @processing_bp.route("/videos")

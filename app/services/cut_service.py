@@ -1,14 +1,24 @@
 import math
 
-from sqlalchemy import update
+from flask import current_app
+from sqlalchemy import select, update
+from sqlalchemy.exc import SQLAlchemyError
 
-from app.models import Corte, Processamento
+from app.models import Corte, Processamento, TaskOutbox, VideoGerado
 from app.services.outbox import TASK_GENERATE_VIDEO, create_outbox_task
+from app.services.storage import get_storage
 from extensions import db
 
 
 class CutTransitionError(ValueError):
     pass
+
+
+class CutDeletionError(ValueError):
+    pass
+
+
+ACTIVE_TASK_STATUSES = ("pending", "dispatching", "dispatched", "running", "retry_wait")
 
 
 def approve_cut(cut_id, title, start, end):
@@ -54,6 +64,68 @@ def approve_cut(cut_id, title, start, end):
     except Exception:
         db.session.rollback()
         raise
+
+
+def delete_approved_cut(cut_id):
+    corte = db.session.execute(
+        select(Corte).where(Corte.id == cut_id).with_for_update()
+    ).scalar_one_or_none()
+    if corte is None:
+        db.session.rollback()
+        raise CutDeletionError("Corte nao encontrado.")
+    if corte.status != "aprovado":
+        db.session.rollback()
+        raise CutDeletionError("Somente cortes aprovados podem ser removidos.")
+
+    active_task = db.session.execute(
+        select(TaskOutbox.id)
+        .where(
+            TaskOutbox.cut_id == corte.id,
+            TaskOutbox.status.in_(ACTIVE_TASK_STATUSES),
+        )
+        .with_for_update()
+    ).first()
+    if active_task:
+        db.session.rollback()
+        raise CutDeletionError(
+            "Nao e possivel remover o corte enquanto o video estiver sendo gerado."
+        )
+
+    video = db.session.execute(
+        select(VideoGerado)
+        .where(VideoGerado.corte_id == corte.id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if video is None:
+        db.session.rollback()
+        raise CutDeletionError("O video do corte ainda nao esta disponivel.")
+
+    storage = get_storage()
+    if not storage.supports_prefix_deletion:
+        db.session.rollback()
+        raise CutDeletionError(
+            "O armazenamento configurado nao permite remover o arquivo do corte."
+        )
+
+    video_path = video.caminho
+    try:
+        db.session.delete(corte)
+        db.session.commit()
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        current_app.logger.exception("Falha ao remover o corte %s do banco de dados.", cut_id)
+        raise CutDeletionError(
+            "Nao foi possivel remover o corte e seus dados associados."
+        ) from exc
+
+    try:
+        storage.delete_prefix(video_path)
+    except (NotImplementedError, OSError, ValueError):
+        current_app.logger.exception(
+            "Corte %s removido do banco, mas houve falha ao limpar o arquivo.", cut_id
+        )
+        return False
+    return True
 
 
 def reject_cut(cut_id):
