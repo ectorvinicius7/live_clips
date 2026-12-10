@@ -1,5 +1,6 @@
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask import send_file
+from werkzeug.utils import secure_filename
 
 from app.models import Arquivo, Corte, Culto, Processamento, TaskOutbox, VideoGerado
 from app.routes.auth import login_required
@@ -185,4 +186,10 @@ def baixar_video(video_id):
     if not path.is_file():
         flash("Arquivo fisico nao encontrado.", "danger")
         return redirect(url_for("processing.videos"))
-    return send_file(path, mimetype="video/mp4", as_attachment=True)
+    filename = secure_filename(video.corte.titulo) or f"corte-{video.id}"
+    return send_file(
+        path,
+        mimetype="video/mp4",
+        as_attachment=True,
+        download_name=f"{filename}.mp4",
+    )

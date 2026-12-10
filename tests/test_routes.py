@@ -77,7 +77,7 @@ def test_generated_video_can_be_streamed_and_downloaded(client, app, tmp_path):
             inicio=10,
             fim=30,
             transcricao="Mensagem",
-            titulo="Corte",
+            titulo="Mensagem de Esperanca",
             status="aprovado",
             generation_status="completed",
         )
@@ -101,6 +101,7 @@ def test_generated_video_can_be_streamed_and_downloaded(client, app, tmp_path):
     assert downloaded.status_code == 200
     assert downloaded.data == b"generated cut bytes"
     assert downloaded.headers["Content-Disposition"].startswith("attachment;")
+    assert "filename=Mensagem_de_Esperanca.mp4" in downloaded.headers["Content-Disposition"]
 
 
 def test_remove_approved_cut_deletes_generated_file_but_keeps_original(
