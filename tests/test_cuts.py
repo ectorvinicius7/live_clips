@@ -98,7 +98,7 @@ def test_cut_state_transitions_are_one_way(client, app, monkeypatch):
         culto = Culto(titulo="Culto")
         db.session.add(culto)
         db.session.flush()
-        processamento = Processamento(culto_id=culto.id)
+        processamento = Processamento(culto_id=culto.id, status="aguardando_aprovacao")
         db.session.add(processamento)
         db.session.flush()
         corte = Corte(
@@ -136,7 +136,43 @@ def test_cut_state_transitions_are_one_way(client, app, monkeypatch):
     assert response.status_code == 302
     with app.app_context():
         assert db.session.get(Corte, corte_id).status == "rejeitado"
-        assert db.session.get(Processamento, processamento_id).status == "aguardando"
+        assert db.session.get(Processamento, processamento_id).status == "concluido"
+
+
+def test_rejecting_cut_keeps_processing_awaiting_when_other_suggestions_remain(
+    client, app
+):
+    with app.app_context():
+        culto = Culto(titulo="Culto")
+        db.session.add(culto)
+        db.session.flush()
+        processamento = Processamento(culto_id=culto.id, status="aguardando_aprovacao")
+        db.session.add(processamento)
+        db.session.flush()
+        cortes = [
+            Corte(
+                culto_id=culto.id,
+                processamento_id=processamento.id,
+                inicio=10 + index * 60,
+                fim=70 + index * 60,
+                transcricao=f"Mensagem {index}",
+                titulo=f"Corte {index}",
+            )
+            for index in range(2)
+        ]
+        db.session.add_all(cortes)
+        db.session.commit()
+        corte_id = cortes[0].id
+        processamento_id = processamento.id
+
+    response = client.post(
+        f"/cortes/{corte_id}/rejeitar",
+        data={"csrf_token": csrf_token(client, f"/processamentos/{processamento_id}/cortes")},
+    )
+
+    assert response.status_code == 302
+    with app.app_context():
+        assert db.session.get(Processamento, processamento_id).status == "aguardando_aprovacao"
 
 
 def test_approved_cut_cannot_be_approved_again_or_rejected(client, app, monkeypatch):

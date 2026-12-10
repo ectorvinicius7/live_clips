@@ -23,6 +23,9 @@ O projeto utiliza um monolito modular Flask e um worker Celery independente:
 - PostgreSQL persiste cultos, arquivos, processamentos, cortes e videos.
 - Redis funciona somente como broker; nao e fonte de verdade.
 - O worker extrai audio, transcreve, chama a IA, atualiza estados e gera videos.
+- A IA sugere ate tres cortes distintos por processamento, com duracao de 15 a 170 segundos, quando houver material suficiente.
+- Ao rejeitar o ultimo corte sugerido, o processamento passa para `concluido`; se ainda houver cortes para revisar, continua aguardando aprovacao.
+- Cada culto pode ser removido individualmente; a remocao apaga processamentos e arquivos associados e e bloqueada enquanto houver tarefas em andamento.
 - A interface continua disponivel mesmo sem worker ou Redis.
 - Uma tarefa permanece registrada no banco enquanto aguarda processamento.
 

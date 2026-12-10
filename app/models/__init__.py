@@ -1,8 +1,8 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Index, UniqueConstraint, event, select, text
-from sqlalchemy.orm import Session, validates
+from sqlalchemy import CheckConstraint, ForeignKeyConstraint, Index, UniqueConstraint, text
+from sqlalchemy.orm import validates
 
 from extensions import db
 
@@ -341,20 +341,3 @@ class TaskAttempt(db.Model):
         ),
         Index("ix_task_attempts_outbox", "outbox_id", "attempt_number"),
     )
-
-
-@event.listens_for(Session, "before_flush")
-def prevent_deleting_cultos_with_bound_originals(session, _flush_context, _instances):
-    for instance in session.deleted:
-        if not isinstance(instance, Culto):
-            continue
-        associated_processing = session.connection().execute(
-            select(Processamento.id).where(
-                Processamento.culto_id == instance.id,
-                Processamento.arquivo_id.is_not(None),
-            )
-        ).first()
-        if associated_processing:
-            raise ValueError(
-                "Culto com processamento associado nao pode ser excluido."
-            )

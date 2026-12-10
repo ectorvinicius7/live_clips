@@ -9,6 +9,7 @@ POST_ROUTES = (
     "/cultos/novo",
     "/cultos/1/upload",
     "/cultos/1/processar",
+    "/cultos/1/excluir",
     "/cortes/1/aprovar",
     "/cortes/1/rejeitar",
 )
@@ -18,6 +19,7 @@ POST_ROUTE_PATTERNS = {
     "/cultos/novo",
     "/cultos/<int:culto_id>/upload",
     "/cultos/<int:culto_id>/processar",
+    "/cultos/<int:culto_id>/excluir",
     "/cortes/<int:corte_id>/aprovar",
     "/cortes/<int:corte_id>/rejeitar",
 }

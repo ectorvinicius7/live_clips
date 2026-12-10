@@ -20,6 +20,7 @@ MIGRATIONS = (
     "e1c4b8a73d20_enforce_processing_original_integrity.py",
     "c9f2a8d91e70_harden_original_integrity.py",
     "f3b8620d9a41_prevent_deleting_bound_processings.py",
+    "8a5d7c2e9b41_allow_culto_deletion.py",
 )
 
 
@@ -421,7 +422,7 @@ def test_bound_processing_delete_guard_preserves_dependents_and_allows_legacy_de
                 "'2026-12-07 00:00:00')"
             )
 
-            for filename in MIGRATIONS[3:]:
+            for filename in MIGRATIONS[3:-1]:
                 migration = runpy.run_path(str(MIGRATION_DIR / filename))
                 with Operations.context(MigrationContext.configure(connection)):
                     migration["upgrade"]()
@@ -618,15 +619,12 @@ def test_sqlite_replace_cannot_change_processing_or_associated_file():
     engine.dispose()
 
 
-def test_culto_delete_policy_and_new_migration_downgrade():
+def test_culto_deletion_migration_and_downgrade():
     engine = create_engine("sqlite:///:memory:")
     with engine.begin() as connection:
         migrations = _apply_migrations(connection)
         _insert_parent_records(connection, include_original=True)
 
-        with pytest.raises(IntegrityError, match="Culto com processamento associado"):
-            with connection.begin_nested():
-                connection.exec_driver_sql("DELETE FROM cultos WHERE id = 1")
         with pytest.raises(IntegrityError, match="Substituicao de culto"):
             with connection.begin_nested():
                 connection.exec_driver_sql(
@@ -634,9 +632,14 @@ def test_culto_delete_policy_and_new_migration_downgrade():
                     "(id, titulo, criado_em) VALUES "
                     "(1, 'substituido', '2026-12-07 00:00:00')"
                 )
+        connection.exec_driver_sql("DELETE FROM processamentos WHERE id = 1")
+        connection.exec_driver_sql("DELETE FROM cultos WHERE id = 1")
         assert connection.exec_driver_sql(
             "SELECT COUNT(*) FROM arquivos WHERE culto_id = 1"
-        ).scalar_one() == 1
+        ).scalar_one() == 0
+        assert connection.exec_driver_sql(
+            "SELECT COUNT(*) FROM cortes WHERE culto_id = 1"
+        ).scalar_one() == 0
 
         connection.exec_driver_sql(
             "INSERT INTO cultos (id, titulo, criado_em) "
@@ -656,6 +659,8 @@ def test_culto_delete_policy_and_new_migration_downgrade():
             migrations[-1]["downgrade"]()
         with Operations.context(MigrationContext.configure(connection)):
             migrations[-2]["downgrade"]()
+        with Operations.context(MigrationContext.configure(connection)):
+            migrations[-3]["downgrade"]()
         trigger_names = {
             row[0]
             for row in connection.exec_driver_sql(
@@ -671,7 +676,7 @@ def test_culto_delete_policy_and_new_migration_downgrade():
         } & trigger_names
         assert connection.exec_driver_sql(
             "SELECT COUNT(*) FROM processamentos"
-        ).scalar_one() == 1
+        ).scalar_one() == 0
     engine.dispose()
 
 

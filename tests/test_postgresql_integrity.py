@@ -22,6 +22,7 @@ MIGRATIONS = (
     "e1c4b8a73d20_enforce_processing_original_integrity.py",
     "c9f2a8d91e70_harden_original_integrity.py",
     "f3b8620d9a41_prevent_deleting_bound_processings.py",
+    "8a5d7c2e9b41_allow_culto_deletion.py",
 )
 
 
@@ -125,41 +126,7 @@ def test_postgresql_guards_repeatable_read_and_serializes_concurrent_file_update
                 "'2026-12-07 00:00:00', '2026-12-07 00:00:00', "
                 "'2026-12-07 00:00:00')"
             )
-        with pytest.raises(DBAPIError, match="Processamento associado a arquivo original"):
-            with connection.begin():
-                connection.exec_driver_sql(
-                    "DELETE FROM processamentos WHERE id = 1"
-                )
         with connection.begin():
-            cascade_savepoint = connection.begin_nested()
-            connection.exec_driver_sql(
-                "DROP TRIGGER trg_cultos_prevent_delete_with_processing ON cultos"
-            )
-            connection.exec_driver_sql(
-                "DROP TRIGGER trg_arquivos_preserve_processing_source_delete "
-                "ON arquivos"
-            )
-            with pytest.raises(
-                DBAPIError, match="Processamento associado a arquivo original"
-            ):
-                connection.exec_driver_sql("DELETE FROM cultos WHERE id = 1")
-            cascade_savepoint.rollback()
-            assert connection.exec_driver_sql(
-                "SELECT COUNT(*) FROM processamentos WHERE id = 1"
-            ).scalar_one() == 1
-            assert connection.exec_driver_sql(
-                "SELECT COUNT(*) FROM cortes WHERE processamento_id = 1"
-            ).scalar_one() == 1
-            assert connection.exec_driver_sql(
-                "SELECT COUNT(*) FROM task_outbox WHERE processing_id = 1"
-            ).scalar_one() == 1
-        with connection.begin():
-            assert connection.exec_driver_sql(
-                "SELECT COUNT(*) FROM cortes WHERE processamento_id = 1"
-            ).scalar_one() == 1
-            assert connection.exec_driver_sql(
-                "SELECT COUNT(*) FROM task_outbox WHERE processing_id = 1"
-            ).scalar_one() == 1
             connection.exec_driver_sql(
                 "DELETE FROM processamentos WHERE id = 99 AND arquivo_id IS NULL"
             )
@@ -268,13 +235,13 @@ def test_postgresql_guards_repeatable_read_and_serializes_concurrent_file_update
     assert "imutavel" in error_text
 
     with _connect_to_schema(engine, schema) as connection:
-        transaction = connection.begin()
-        with pytest.raises(DBAPIError, match="Culto com processamento associado"):
-            connection.exec_driver_sql("DELETE FROM cultos WHERE id = 1")
-        transaction.rollback()
-
         with connection.begin():
+            connection.exec_driver_sql("DELETE FROM processamentos WHERE culto_id = 1")
+            connection.exec_driver_sql("DELETE FROM cultos WHERE id = 1")
             connection.exec_driver_sql("DELETE FROM cultos WHERE id = 2")
+            assert connection.exec_driver_sql(
+                "SELECT COUNT(*) FROM cultos WHERE id IN (1, 2)"
+            ).scalar_one() == 0
         assert connection.exec_driver_sql(
             "SELECT COUNT(*) FROM cultos WHERE id = 2"
         ).scalar_one() == 0
@@ -283,6 +250,8 @@ def test_postgresql_guards_repeatable_read_and_serializes_concurrent_file_update
         transaction = connection.begin()
         with Operations.context(MigrationContext.configure(connection)):
             migrations[-1]["downgrade"]()
+        with Operations.context(MigrationContext.configure(connection)):
+            migrations[-2]["downgrade"]()
         transaction.commit()
 
     engine.dispose()

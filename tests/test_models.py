@@ -82,7 +82,7 @@ def test_processing_rejects_nonexistent_original_file_reference(app):
         db.session.rollback()
 
 
-def test_culto_with_bound_original_processing_cannot_be_deleted_through_orm(app):
+def test_culto_with_bound_original_processing_can_be_deleted_through_orm(app):
     with app.app_context():
         culto = Culto(titulo="Culto com origem")
         db.session.add(culto)
@@ -102,10 +102,8 @@ def test_culto_with_bound_original_processing_cannot_be_deleted_through_orm(app)
         culto_id = culto.id
 
         db.session.delete(culto)
-        with pytest.raises(ValueError, match="processamento associado"):
-            db.session.flush()
-        db.session.rollback()
-        assert db.session.get(Culto, culto_id) is not None
+        db.session.commit()
+        assert db.session.get(Culto, culto_id) is None
 
 
 def test_culto_without_bound_processing_can_be_deleted_through_orm(app):

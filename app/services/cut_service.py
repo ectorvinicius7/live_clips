@@ -73,6 +73,19 @@ def reject_cut(cut_id):
 
         corte = db.session.get(Corte, cut_id)
         db.session.refresh(corte)
+        processamento = db.session.get(Processamento, corte.processamento_id)
+        remaining_suggestions = Corte.query.filter_by(
+            processamento_id=processamento.id,
+            status="sugerido",
+        ).count()
+        if (
+            remaining_suggestions == 0
+            and processamento.status == "aguardando_aprovacao"
+        ):
+            processamento.atualizar_status(
+                "concluido",
+                "revisao de cortes concluida",
+            )
         db.session.commit()
         return corte
     except Exception:

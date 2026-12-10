@@ -8,9 +8,15 @@ from flask import current_app
 from app.services.errors import ConfigurationError, PermanentServiceError, TemporaryServiceError
 
 
+MAX_CUT_COUNT = 3
+MAX_CUT_DURATION_SECONDS = 170
+
+
 def validate_cuts(payload, duration=None):
     if not isinstance(payload, dict) or not isinstance(payload.get("cortes"), list):
         raise ValueError("A resposta da IA deve conter uma lista 'cortes'.")
+    if len(payload["cortes"]) > MAX_CUT_COUNT:
+        raise ValueError(f"A resposta da IA pode conter no maximo {MAX_CUT_COUNT} cortes.")
 
     validated = []
     for item in payload["cortes"]:
@@ -30,8 +36,8 @@ def validate_cuts(payload, duration=None):
             raise ValueError("Titulo e transcricao sao obrigatorios.")
         if inicio < 0 or fim <= inicio:
             raise ValueError("Intervalo de corte invalido.")
-        if fim - inicio < 15 or fim - inicio > 180:
-            raise ValueError("Cortes devem ter entre 15 e 180 segundos.")
+        if fim - inicio < 15 or fim - inicio > MAX_CUT_DURATION_SECONDS:
+            raise ValueError("Cortes devem ter entre 15 e 170 segundos.")
         if duration is not None and fim > duration:
             raise ValueError("Corte excede a duracao do video.")
         validated.append(
@@ -78,7 +84,9 @@ def _build_messages(windows, duration):
         "repetidos pelos timestamps e pelo texto. Não sugira cortes repetidos ou "
         "excessivamente semelhantes só porque uma região aparece em mais de uma "
         "janela. Não transforme cada segmento nem cada janela em um corte. "
-        "Selecione somente os melhores trechos, com começo contextualizado, "
+        "Gere exatamente 3 cortes distintos sempre que houver material suficiente; "
+        "se a transcrição não comportar 3 trechos adequados, retorne os que forem "
+        "possíveis, sem repetir conteúdo. Selecione os melhores trechos, com começo contextualizado, "
         "desenvolvimento de uma ideia e conclusão clara, compreensíveis isoladamente "
         "e mantendo a continuidade do raciocínio. Preserve fielmente as falas e os "
         "timestamps absolutos dos segmentos; não invente, ajuste ou converta "
@@ -91,10 +99,14 @@ def _build_messages(windows, duration):
         "nela contidas. Retorne somente JSON válido com os campos inicio, fim, "
         "titulo e transcricao. Os textos deste exemplo são placeholders; nunca os "
         "retorne literalmente: "
-        '{"cortes":[{"inicio":30.0,"fim":60.0,'
-        '"titulo":"Título específico baseado na transcrição",'
-        '"transcricao":"Trecho literal extraído da transcrição fornecida"}]}. '
-        "Cada corte deve durar entre 15 e 180 segundos."
+        '{"cortes":['
+        '{"inicio":30.0,"fim":60.0,"titulo":"Título 1",'
+        '"transcricao":"Primeiro trecho literal"},'
+        '{"inicio":120.0,"fim":150.0,"titulo":"Título 2",'
+        '"transcricao":"Segundo trecho literal"},'
+        '{"inicio":210.0,"fim":240.0,"titulo":"Título 3",'
+        '"transcricao":"Terceiro trecho literal"}]}. '
+        "Cada corte deve durar entre 15 e 170 segundos."
     )
     return [
         {"role": "system", "content": system},

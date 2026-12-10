@@ -4,7 +4,7 @@ from flask import Blueprint, flash, redirect, render_template, request, url_for
 
 from app.models import Arquivo, Culto
 from app.routes.auth import login_required
-from app.services.storage import get_storage
+from app.services.culto_service import CultoDeletionError, delete_culto
 from app.services.youtube import YouTubeService
 from extensions import db
 
@@ -71,3 +71,24 @@ def novo():
 def detalhes(culto_id):
     culto = db.get_or_404(Culto, culto_id)
     return render_template("culto_detail.html", culto=culto)
+
+
+@cults_bp.route("/<int:culto_id>/excluir", methods=["POST"])
+@login_required
+def excluir(culto_id):
+    culto = db.get_or_404(Culto, culto_id)
+    titulo = culto.titulo
+    try:
+        files_removed = delete_culto(culto.id)
+    except CultoDeletionError as exc:
+        flash(str(exc), "danger")
+        return redirect(url_for("cults.detalhes", culto_id=culto.id))
+
+    if files_removed:
+        flash(f"Culto '{titulo}' e todos os dados associados foram removidos.", "success")
+    else:
+        flash(
+            f"Culto '{titulo}' foi removido, mas alguns arquivos armazenados nao puderam ser apagados.",
+            "warning",
+        )
+    return redirect(url_for("main.dashboard"))

@@ -1,13 +1,22 @@
 from abc import ABC, abstractmethod
 from pathlib import Path
+import shutil
 from urllib.parse import quote
 
 from flask import current_app, url_for
 
 
 class StorageBackend(ABC):
+    @property
+    def supports_prefix_deletion(self):
+        return True
+
     @abstractmethod
     def save(self, relative_path, source):
+        raise NotImplementedError
+
+    @abstractmethod
+    def delete_prefix(self, prefix):
         raise NotImplementedError
 
     @abstractmethod
@@ -47,6 +56,25 @@ class LocalStorage(StorageBackend):
             target.write_bytes(source)
         return relative_path
 
+    def delete_prefix(self, prefix):
+        relative = Path(prefix)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise ValueError("Caminho de armazenamento invalido")
+        target = self.base_path / relative
+        current = self.base_path
+        for part in relative.parts:
+            current = current / part
+            if current.is_symlink():
+                if current == target:
+                    current.unlink()
+                    return
+                raise ValueError("Caminho de armazenamento invalido")
+        target = self._safe_path(prefix)
+        if target.is_dir():
+            shutil.rmtree(target)
+        elif target.exists():
+            target.unlink()
+
     def exists(self, relative_path):
         return self._safe_path(relative_path).is_file()
 
@@ -64,8 +92,16 @@ class S3CompatibleStorage(StorageBackend):
         self.endpoint = endpoint
         self.bucket = bucket
 
+    @property
+    def supports_prefix_deletion(self):
+        return False
+
     def save(self, relative_path, source):
         raise NotImplementedError("Implemente a integracao R2 usando boto3 antes do envio.")
+
+    def delete_prefix(self, prefix):
+        del prefix
+        raise NotImplementedError("Implemente a exclusao de arquivos R2 antes de remover cultos.")
 
     def exists(self, relative_path):
         raise NotImplementedError("Implemente a integracao R2 usando boto3 antes da consulta.")

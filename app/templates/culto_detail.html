@@ -2,6 +2,10 @@
 {% block content %}
 <header class="page-header">
     <div><p class="eyebrow">Culto</p><h1>{{ culto.titulo }}</h1></div>
+    <form method="post" action="{{ url_for('cults.excluir', culto_id=culto.id) }}" onsubmit="return confirm('Excluir este culto e todos os processamentos, cortes e arquivos associados? Esta acao nao pode ser desfeita.');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="button danger" type="submit">Remover culto</button>
+    </form>
 </header>
 <section class="grid-two">
     <article class="card">

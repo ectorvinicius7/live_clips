@@ -81,6 +81,31 @@ def test_validate_cuts_rejects_cut_exceeding_video_duration():
         validate_cuts(payload, duration=80.0)
 
 
+def test_validate_cuts_accepts_170_seconds_and_rejects_longer_cuts():
+    payload = {
+        "cortes": [
+            {
+                "titulo": "Corte no limite",
+                "transcricao": "Trecho original.",
+                "inicio": 0.0,
+                "fim": 170.0,
+            }
+        ]
+    }
+
+    assert validate_cuts(payload)[0]["fim"] == 170.0
+    payload["cortes"][0]["fim"] = 171.0
+    with pytest.raises(ValueError, match="entre 15 e 170 segundos"):
+        validate_cuts(payload)
+
+
+def test_validate_cuts_rejects_more_than_three_cuts():
+    payload = {"cortes": VALID_CUTS["cortes"] * 4}
+
+    with pytest.raises(ValueError, match="no maximo 3 cortes"):
+        validate_cuts(payload)
+
+
 def test_validate_cuts_rejects_empty_title():
     payload = {
         "cortes": [
@@ -105,10 +130,16 @@ def test_prompt_requires_relevant_titles_and_includes_placeholder_json_example()
     assert "placeholders; nunca os retorne literalmente" in system_prompt
     assert "todas as janelas em conjunto" in system_prompt
     assert "Não sugira cortes repetidos ou" in system_prompt
+    assert "Gere exatamente 3 cortes distintos" in system_prompt
+    assert "15 e 170 segundos" in system_prompt
     assert (
-        '{"cortes":[{"inicio":30.0,"fim":60.0,'
-        '"titulo":"Título específico baseado na transcrição",'
-        '"transcricao":"Trecho literal extraído da transcrição fornecida"}]}'
+        '{"cortes":['
+        '{"inicio":30.0,"fim":60.0,"titulo":"Título 1",'
+        '"transcricao":"Primeiro trecho literal"},'
+        '{"inicio":120.0,"fim":150.0,"titulo":"Título 2",'
+        '"transcricao":"Segundo trecho literal"},'
+        '{"inicio":210.0,"fim":240.0,"titulo":"Título 3",'
+        '"transcricao":"Terceiro trecho literal"}]}'
         in system_prompt
     )
 
