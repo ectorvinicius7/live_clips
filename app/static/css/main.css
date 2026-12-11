@@ -60,8 +60,9 @@ input { width: 100%; margin-top: 6px; border: 1px solid var(--border); border-ra
 .cut-card { margin-bottom: 16px; }
 .cut-heading { display: flex; justify-content: space-between; }
 .cut-video { width: 100%; max-height: 520px; background: #000; border-radius: 8px; }
+.time-format-note { color: var(--muted); font-size: 14px; }
 .transcription { background: #f7f9fb; border-left: 3px solid var(--primary); padding: 12px; }
-.cut-actions { display: grid; grid-template-columns: minmax(0, 2fr) auto; gap: 12px; align-items: end; }
+.cut-actions { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: 12px; align-items: end; }
 .approved-cuts { margin-top: 16px; }
 .cut-links { display: flex; gap: 8px; }
 .cut-remove-form { margin: 0; }

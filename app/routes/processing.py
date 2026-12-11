@@ -1,3 +1,5 @@
+import re
+
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 from flask import send_file
 from werkzeug.utils import secure_filename
@@ -18,6 +20,13 @@ from extensions import db
 
 
 processing_bp = Blueprint("processing", __name__)
+
+
+def _parse_cut_time(value):
+    match = re.fullmatch(r"(\d+):([0-5]\d)", value.strip())
+    if match is None:
+        raise ValueError
+    return int(match.group(1)) * 60 + int(match.group(2))
 
 
 @processing_bp.route("/cultos/<int:culto_id>/upload", methods=["POST"])
@@ -75,10 +84,14 @@ def aprovar(corte_id):
     corte = db.get_or_404(Corte, corte_id)
     titulo = request.form.get("titulo", corte.titulo).strip()[:255]
     try:
-        inicio = float(request.form.get("inicio", corte.inicio))
-        fim = float(request.form.get("fim", corte.fim))
+        inicio = corte.inicio
+        fim = corte.fim
+        if "inicio" in request.form:
+            inicio = _parse_cut_time(request.form["inicio"])
+        if "fim" in request.form:
+            fim = _parse_cut_time(request.form["fim"])
     except (TypeError, ValueError):
-        flash("Informe timestamps numericos validos.", "danger")
+        flash("Informe os tempos no formato minutos:segundos, por exemplo 7:45.", "danger")
         return redirect(url_for("processing.cortes", processamento_id=corte.processamento_id))
 
     try:

@@ -1,5 +1,9 @@
 {% extends "base.html" %}
 {% block content %}
+{% macro format_time(total_seconds) -%}
+    {%- set rounded_seconds = total_seconds|round|int -%}
+    {{- "%d:%02d"|format(rounded_seconds // 60, rounded_seconds % 60) -}}
+{%- endmacro %}
 <header class="page-header">
     <div><p class="eyebrow">Revisao humana</p><h1>Cortes sugeridos</h1></div>
 </header>
@@ -8,7 +12,7 @@
     <div class="cut-heading">
         <div>
             <h2>{{ corte.titulo }}</h2>
-            <p>{{ "%.1f"|format(corte.inicio) }}s - {{ "%.1f"|format(corte.fim) }}s ({{ "%.1f"|format(corte.fim-corte.inicio) }}s)</p>
+            <p>{{ format_time(corte.inicio) }} - {{ format_time(corte.fim) }} ({{ format_time(corte.fim-corte.inicio) }})</p>
         </div>
         <span class="status status-{{ corte.status }}">{{ corte.status }}</span>
     </div>
@@ -20,10 +24,17 @@
     {% endif %}
     <p class="transcription">{{ corte.transcricao }}</p>
     {% if corte.status == 'sugerido' %}
+    <p class="time-format-note">Use minutos:segundos. Exemplo: 7:45.</p>
     <form method="post" action="{{ url_for('processing.aprovar', corte_id=corte.id) }}" class="cut-actions">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>Titulo
             <input name="titulo" value="{{ corte.titulo }}" maxlength="255" required>
+        </label>
+        <label>Inicio (min:seg)
+            <input name="inicio" type="text" inputmode="text" pattern="[0-9]+:[0-5][0-9]" title="Use minutos:segundos, por exemplo 7:45." value="{{ format_time(corte.inicio) }}" required>
+        </label>
+        <label>Fim (min:seg)
+            <input name="fim" type="text" inputmode="text" pattern="[0-9]+:[0-5][0-9]" title="Use minutos:segundos, por exemplo 7:45." value="{{ format_time(corte.fim) }}" required>
         </label>
         <button class="button" type="submit">Aprovar corte</button>
     </form>
