@@ -42,7 +42,6 @@ app/
   templates/
 worker/
   tasks/
-shared/
 tests/
 migrations/
 storage/
@@ -58,12 +57,12 @@ requirements-worker.txt
 
 - Python 3.10 a 3.13
 - Git
-- PostgreSQL para ambiente semelhante a producao
-- Redis
+- PostgreSQL para producao (SQLite pode ser usado no desenvolvimento)
+- Redis para executar o processamento em background
 - FFmpeg e FFprobe
-- Dependencias de Python do worker
+- Dependencias de Python do worker para processar videos
 
-O ambiente diagnostico atual nao possui PostgreSQL, Redis, FFmpeg ou Docker/WSL ativos no PATH.
+O servidor web pode ser executado sem Redis ou worker, mas o processamento de videos exige Redis, um worker Celery, FFmpeg/FFprobe e Whisper instalados no ambiente do worker.
 
 ## Instalacao
 
@@ -116,8 +115,9 @@ Preencha pelo menos. A aplicacao **nao inicia** se `SECRET_KEY`, `ADMIN_USERNAME
 - `CELERY_BROKER_URL` e `CELERY_RESULT_BACKEND`: Redis.
 - `RATELIMIT_STORAGE_URI`: backend compartilhado para limite de login. Em producao, configure Redis.
 - `YOUTUBE_API_KEY`: chave opcional da YouTube Data API.
-- `AI_API_KEY`: chave da API compativel de IA.
-- `AI_API_URL`: endpoint HTTP de chat completions.
+- `AI_PROVIDER`: provedor de IA (`ollama`, `openai`, `openai_compatible` ou `gemini`); o padrao e `ollama`.
+- `AI_API_KEY`: chave necessaria para provedores que a exigem, como OpenAI compativel e Gemini.
+- `AI_API_URL`: endpoint HTTP do provedor. O padrao e o endpoint local do Ollama.
 - `AI_MODEL`: modelo usado.
 - `WHISPER_MODEL`: modelo local do Whisper.
 
@@ -236,7 +236,7 @@ Informe apenas o link da transmissao. Os metadados podem ser consultados pela AP
 
 ## IA
 
-O provedor usa um endpoint compativel com chat completions. A resposta deve conter JSON no formato:
+O provedor padrao e o Ollama local. Tambem ha suporte a endpoints compativeis com OpenAI e ao Gemini; selecione o provedor com `AI_PROVIDER` e configure URL, modelo e chave conforme o servico escolhido. A resposta deve conter JSON no formato:
 
 ```json
 {
