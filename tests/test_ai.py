@@ -5,6 +5,7 @@ import pytest
 import requests
 
 from app.services.ai import (
+    GeminiProvider,
     OllamaProvider,
     OpenAICompatibleProvider,
     _build_messages,
@@ -260,3 +261,39 @@ def test_openai_compatible_provider_still_processes_valid_response(app, monkeypa
     assert result == VALID_CUTS["cortes"]
     assert post.call_args.kwargs["headers"]["Authorization"] == "Bearer test-key"
     assert post.call_args.kwargs["timeout"] == 120
+
+
+def test_gemini_requests_json_with_the_required_cuts_schema(app, monkeypatch):
+    response = mock_response(
+        {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [{"text": json.dumps(VALID_CUTS)}]
+                    }
+                }
+            ]
+        }
+    )
+    post = Mock(return_value=response)
+    monkeypatch.setattr("app.services.ai.requests.post", post)
+
+    with app.app_context():
+        app.config.update(
+            AI_PROVIDER="gemini",
+            AI_API_KEY="test-key",
+            AI_MODEL="gemini-test",
+        )
+        provider = get_ai_provider()
+        result = provider.analyze_segments([])
+
+    assert isinstance(provider, GeminiProvider)
+    assert result == VALID_CUTS["cortes"]
+    assert post.call_args.args[0].endswith("/models/gemini-test:generateContent")
+    assert post.call_args.kwargs["headers"]["x-goog-api-key"] == "test-key"
+    generation_config = post.call_args.kwargs["json"]["generationConfig"]
+    assert generation_config["responseMimeType"] == "application/json"
+    assert generation_config["responseSchema"]["required"] == ["cortes"]
+    assert generation_config["responseSchema"]["properties"]["cortes"]["items"][
+        "required"
+    ] == ["inicio", "fim", "titulo", "transcricao"]

@@ -248,6 +248,30 @@ class GeminiProvider(AIProvider):
             "generationConfig": {
                 "temperature": 0.2,
                 "responseMimeType": "application/json",
+                "responseSchema": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "cortes": {
+                            "type": "ARRAY",
+                            "items": {
+                                "type": "OBJECT",
+                                "properties": {
+                                    "inicio": {"type": "NUMBER"},
+                                    "fim": {"type": "NUMBER"},
+                                    "titulo": {"type": "STRING"},
+                                    "transcricao": {"type": "STRING"},
+                                },
+                                "required": [
+                                    "inicio",
+                                    "fim",
+                                    "titulo",
+                                    "transcricao",
+                                ],
+                            },
+                        }
+                    },
+                    "required": ["cortes"],
+                },
                 "maxOutputTokens": 8192,
             },
         }
